@@ -1,0 +1,51 @@
+name: CardboardXR IPA from existing Unity export
+
+on:
+  push:
+    branches: [build/ipa-intel-49620742156]
+
+permissions:
+  actions: read
+
+jobs:
+  ipa:
+    runs-on: macos-15-intel
+    steps:
+      - name: Download the Xcode project from Unity export 2cb46a2
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '49620742156'
+          name: xcode-project
+          path: Builds/iOS
+
+      - name: Build unsigned archive for iPhone
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild -quiet -project Builds/iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/CardboardXR.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
+
+      - name: Package and verify IPA
+        shell: bash
+        run: |
+          mkdir Payload
+          cp -R build/CardboardXR.xcarchive/Products/Applications/*.app Payload/
+          apps=(Payload/*.app)
+          test "${#apps[@]}" -eq 1
+          app="${apps[0]}"
+          plutil -lint "$app/Info.plist"
+          executable=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+          lipo "$app/$executable" -verify_arch arm64
+          zip -qry CardboardXR-main.ipa Payload
+          unzip -tq CardboardXR-main.ipa
+          shasum -a 256 CardboardXR-main.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: CardboardXR-ipa
+          path: CardboardXR-main.ipa
+          if-no-files-found: error
